@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import handler,{validate} from '../api/enquiry.js';
+const valid=()=>({name:'Test Request',email:'test@example.com',phone:'+27 00 000 0000',propertyType:'Residential',service:'garden-care',location:'Test location',description:'Please discuss a routine garden maintenance plan.',contactMethod:'Email',consent:'yes',startedAt:Date.now()-10000});
+test('accepts a valid enquiry',()=>assert.equal(validate(valid()),null));
+for(const key of ['name','email','phone','propertyType','service','location','description','contactMethod'])test(`requires ${key}`,()=>assert.ok(validate({...valid(),[key]:''})));
+test('rejects honeypot spam',()=>assert.ok(validate({...valid(),website:'spam'})));
+test('rejects immediate submissions',()=>assert.ok(validate({...valid(),startedAt:Date.now()})));
+test('rejects oversized descriptions',()=>assert.ok(validate({...valid(),description:'a'.repeat(5001)})));
+test('rejects invalid email',()=>assert.ok(validate({...valid(),email:'bad-email'})));
+test('rejects unknown services',()=>assert.ok(validate({...valid(),service:'unsupported'})));
+test('requires consent',()=>assert.ok(validate({...valid(),consent:'no'})));
+test('rejects non-string field values',()=>assert.ok(validate({...valid(),name:{text:'bad'}})));
+const response=()=>({statusCode:0,headers:{},setHeader(k,v){this.headers[k]=v},status(s){this.statusCode=s;return this},json(body){this.body=body;return this}});
+test('unconfigured endpoint reports unavailable without a false success',async()=>{const res=response();await handler({method:'POST',headers:{host:'example.com',origin:'https://example.com','content-type':'application/json'},body:valid()},res);assert.equal(res.statusCode,503);assert.match(res.body.error,/not.*submitted/)});
+test('rejects cross-origin enquiries',async()=>{const res=response();await handler({method:'POST',headers:{host:'example.com',origin:'https://other.com','content-type':'application/json'},body:valid()},res);assert.equal(res.statusCode,403)});
+test('only accepts POST',async()=>{const res=response();await handler({method:'GET',headers:{}},res);assert.equal(res.statusCode,405)});
